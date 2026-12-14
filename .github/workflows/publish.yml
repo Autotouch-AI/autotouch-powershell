@@ -1,0 +1,58 @@
+name: Publish PowerShell Gallery Module
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Pester v5
+        shell: pwsh
+        run: |
+          $pester = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [version]'5.0.0' }
+          if (-not $pester) {
+              Install-Module -Name Pester -MinimumVersion 5.0.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          }
+
+      - name: Validate module manifest and release tag
+        shell: pwsh
+        run: |
+          $manifest = Test-ModuleManifest -Path ./Autotouch/Autotouch.psd1 -ErrorAction Stop
+          $manifestVersion = $manifest.Version.ToString()
+          Write-Host "Module manifest version: $manifestVersion"
+
+          if ('${{ github.event_name }}' -eq 'release') {
+              $tagName = '${{ github.event.release.tag_name }}'
+              $tagVersion = $tagName.TrimStart('v')
+              if ($tagVersion -ne $manifestVersion) {
+                  throw "Release tag '$tagName' does not match Autotouch.psd1 ModuleVersion '$manifestVersion'."
+              }
+              Write-Host "Release tag '$tagName' matches manifest version '$manifestVersion'."
+          }
+
+      - name: Run Pester tests
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0.0 -ErrorAction Stop
+          $config = New-PesterConfiguration
+          $config.Run.Path = './tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
+      - name: Publish module to PowerShell Gallery
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) {
+              throw "PSGALLERY_API_KEY secret is not configured."
+          }
+          Publish-Module -Path ./Autotouch -NuGetApiKey $env:PSGALLERY_API_KEY -Verbose

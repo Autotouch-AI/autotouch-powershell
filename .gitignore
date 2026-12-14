@@ -1,0 +1,8 @@
+.DS_Store
+Thumbs.db
+*.nupkg
+TestResults/
+testResults.xml
+coverage.xml
+.env
+.env.*
